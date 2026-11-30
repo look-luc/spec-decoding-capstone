@@ -2,7 +2,7 @@
 set -euo pipefail
 
 NUM_LAYERS="${NUM_LAYERS:-6}"
-TREE_CHOICES="${TREE_CHOICES:-wide_shallow}"
+TREE_CHOICES="${TREE_CHOICES:-eagle_1}"
 BETA="${BETA:-0.3}"
 CFG_FILE="${CFG_FILE:-experiments/eagle_greedy.cfg}"
 
