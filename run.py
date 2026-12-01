@@ -458,6 +458,13 @@ if __name__ == "__main__":
     else:
         try:
             run(config)
-            os.rmdir(f"./checkpoints/eagle_{config.language_code}_l6_{config.tree_choices}_g4")
+            ckpt_dir = Path(config.output_dir)
+            if ckpt_dir.exists():
+                for root, dirs, files in os.walk(ckpt_dir, topdown=False):
+                    for fname in files:
+                        Path(root, fname).unlink(missing_ok=True)
+                    for dname in dirs:
+                        os.rmdir(Path(root, dname))
+                os.rmdir(ckpt_dir)
         finally:
             wandb.finish()
