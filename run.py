@@ -458,6 +458,6 @@ if __name__ == "__main__":
     else:
         try:
             run(config)
-            os.rmdir(f"./checkpoints/eagle_{config.language_code}_l6_wide_shallow_g4")
+            os.rmdir(f"./checkpoints/eagle_{config.language_code}_l6_{config.tree_choices}_g4")
         finally:
             wandb.finish()
