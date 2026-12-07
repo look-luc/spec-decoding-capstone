@@ -2,7 +2,7 @@
 set -euo pipefail
 
 NUM_LAYERS="${NUM_LAYERS:-6}"
-TREE_CHOICES="${TREE_CHOICES:-eagle_1}"
+TREE_CHOICES="${TREE_CHOICES:-conservative}"
 BETA="${BETA:-0.3}"
 CFG_FILE="${CFG_FILE:-experiments/eagle_greedy.cfg}"
 
@@ -14,7 +14,7 @@ case "$TREE_CHOICES" in
   *)              GAMMA="${GAMMA:-4}" ;;
 esac
 
-for lang in chr lkt mus oji; do
+for lang in chr yor grn aed deu spa hin; do
     OUT_DIR="checkpoints/eagle_${lang}_l${NUM_LAYERS}_${TREE_CHOICES}_g${GAMMA}"
     echo "=================================================="
     echo "Submitting language: $lang | num_layers=$NUM_LAYERS | tree=$TREE_CHOICES | gamma=$GAMMA | beta=$BETA"
