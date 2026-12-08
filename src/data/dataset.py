@@ -191,25 +191,19 @@ def standardize_columns_bi(ds: Dataset | IterableDataset, language: str, lang_co
     return ds.cast(bi_features)
 
 
-def assemble_dataset(
+def _load_from_reference_rows(
+    rows: pd.DataFrame,
     lang_code: str,
-    type: Literal["mono", "bi"],
+    language: str,
+    ds_type: Literal["mono", "bi"],
     tokenizer,
-    max_samples: int | None = None,
-    include_aya=True,
-):
-    file = "reference_table_monolingual.csv" if type == "mono" else "reference_table_bilingual.csv"
-    file_path = DATA_DIR / file
-    language = get_language_name(lang_code)
-
+    max_samples: int | None,
+) -> list[Dataset]:
     dropped = 0
 
     def filter_one_tokens(row):
         nonlocal dropped
-        if type == "mono":
-            text = row["text"]
-        else:
-            text = row[language]
+        text = row["text"] if ds_type == "mono" else row[language]
         if text is None:
             return False
         cond = len(tokenizer.tokenize(text)) > 1
@@ -217,10 +211,8 @@ def assemble_dataset(
             dropped += 1
         return cond
 
-    df = pd.read_csv(file_path)
-    paths = df[(df["Language"] == language) & (df["hugging face"].notna())]
-    dataset_list = []
-    for _, row in paths.iterrows():
+    dataset_list: list[Dataset] = []
+    for _, row in rows.iterrows():
         path = row["hugging face"]
         if "aya_dataset" in str(path):
             continue
@@ -264,7 +256,7 @@ def assemble_dataset(
                     }
                 )
 
-        if type == "mono":
+        if ds_type == "mono":
             ds = standardize_columns_mono(ds, language, lang_code, path)
         else:
             ds = standardize_columns_bi(ds, language, lang_code, path)
@@ -272,19 +264,33 @@ def assemble_dataset(
         dropped = 0
         ds = ds.filter(filter_one_tokens)
         if isinstance(ds, IterableDataset):
-            if max_samples is None:
-                stream = ds
-            else:
-                stream = ds.take(max_samples)
-            ds = Dataset.from_list(list(stream))  # type:ignore
+            stream = ds if max_samples is None else ds.take(max_samples)
+            ds = Dataset.from_list(list(stream))  # type: ignore
             del stream
             gc.collect()
-        else:
-            if max_samples is not None:
-                ds = ds.select(range(min(max_samples, len(ds))))
-        logger.info(f"Dropped {dropped} due to length")
+        elif max_samples is not None:
+            ds = ds.select(range(min(max_samples, len(ds))))
 
+        logger.info(f"Dropped {dropped} due to length")
         dataset_list.append(ds)
+
+    return dataset_list
+
+
+def assemble_dataset(
+    lang_code: str,
+    type: Literal["mono", "bi"],
+    tokenizer,
+    max_samples: int | None = None,
+    include_aya=True,
+):
+    file = "reference_table_monolingual.csv" if type == "mono" else "reference_table_bilingual.csv"
+    file_path = DATA_DIR / file
+    language = get_language_name(lang_code)
+
+    df = pd.read_csv(file_path)
+    paths = df[(df["Language"] == language) & (df["hugging face"].notna())]
+    dataset_list = _load_from_reference_rows(paths, lang_code, language, type, tokenizer, max_samples)
 
     if type == "mono" and include_aya:
         aya_dataset = load_dataset("CohereLabs/aya_dataset", split="train")
@@ -300,15 +306,30 @@ def assemble_dataset(
             aya_dataset = aya_dataset.select_columns(["text", "origin"]).cast(mono_features)
             dataset_list.append(aya_dataset)
 
+    # Fallback: if requesting monolingual data and none exist, extract target column from bilingual table
+    if type == "mono" and not dataset_list:
+        bi_df = pd.read_csv(REFERENCE_TABLE)
+        bi_paths = bi_df[(bi_df["Language"] == language) & (bi_df["hugging face"].notna())]
+        bi_sets = _load_from_reference_rows(bi_paths, lang_code, language, "bi", tokenizer, max_samples)
+        for bi_ds in bi_sets:
+            mono_from_bi = (
+                bi_ds.map(lambda r: {"text": r[language], "origin": f"{r['origin']} (bi-fallback)"})
+                .select_columns(["text", "origin"])
+                .cast(mono_features)
+            )
+            dataset_list.append(mono_from_bi)
+
     if not dataset_list:
         raise ValueError(
             f"No datasets found for {language!r} (code={lang_code!r}, type={type!r}, matched_ref_rows={len(paths)}, include_aya={include_aya})"
         )
+
     dataset: Dataset = concatenate_datasets(dataset_list)
     if max_samples and max_samples > 0 and len(dataset) > max_samples:
         old_size = len(dataset)
         dataset = dataset.shuffle(42).select(range(max_samples))
         logger.info(f"Filtered full dataset from {old_size} to {max_samples} examples")
+
     logger.info(f"Data source breakdown: {Counter(dataset['origin'])}")
     splits = dataset.train_test_split(test_size=0.2, seed=42)
 
