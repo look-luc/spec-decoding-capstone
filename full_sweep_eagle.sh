@@ -14,7 +14,7 @@ case "$TREE_CHOICES" in
   *)              GAMMA="${GAMMA:-4}" ;;
 esac
 
-for lang in chr yor grn aed deu spa hin; do
+for lang in amh haw ibo lkt mus npi oci oji que zgh zh; do
     OUT_DIR="checkpoints/eagle_${lang}_l${NUM_LAYERS}_${TREE_CHOICES}_g${GAMMA}"
     echo "=================================================="
     echo "Submitting language: $lang | num_layers=$NUM_LAYERS | tree=$TREE_CHOICES | gamma=$GAMMA | beta=$BETA"
