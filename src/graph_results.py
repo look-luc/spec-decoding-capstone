@@ -1,7 +1,12 @@
-import matplotlib.plyplot as plt
+from pathlib import Path
+
+import matplotlib.pyplot as plt
 import matplotlib.ticker as ticker
 import numpy as np
 import pandas as pd
+
+script_parent = Path(__file__).resolve().parent
+base_cd = script_parent.parent
 
 
 def apply_ggplot2_style() -> None:
@@ -78,35 +83,44 @@ def style_r_axis(ax: plt.Axes, minor_grid: bool = True) -> None:
     ax.tick_params(which="major", top=False, right=False)
     ax.margins(x=0.05, y=0.05)
 
+
 def plot():
-    df = pd.read_csv("./results/result.csv")
+    results_df = pd.read_csv(base_cd / "results" / "results.csv")
+    viz_dir = base_cd / "viz"
+    viz_dir.mkdir(parents=True, exist_ok=True)
 
-    eagle1_ds = df[df['name'].str.contains('Eagle eagle 1 2000 greedy ', case=False, na=False)]
-    conservative_ds  = df[df['name'].str.contains('Eagle greedy conservative 2000 ', case=False, na=False)]
-    shallow_wide_ds  = df[df['name'].str.contains('Eagle greedy wide shallow 2000 ', case=False, na=False)]
+    groups = [
+        ("eagle1", results_df[results_df["Name"].str.contains("Eagle eagle 1 2000 greedy ", case=False, na=False)]),
+        ("conservative", results_df[results_df["Name"].str.contains("Eagle greedy conservative 2000 ", case=False, na=False)]),
+        ("shallow_wide", results_df[results_df["Name"].str.contains("Eagle greedy wide shallow 2000 ", case=False, na=False)]),
+    ]
 
-    for element in [eagle1_ds, conservative_ds, shallow_wide_ds]:
-        results = {
-            "Language Code" : element["language_code"],
-            "BLEU" : element["bleu"],
-            "Chrf2" : element["chrf2"],
-            "Eval loss" : element["eval/loss"],
-            "Train loss" : element["train/loss"],
-            "Speed up factor" : element["spec_dec/speed_up_factor"],
-            "Tokens per second" : element["spec_dec/toks_per_sec"],
-            "Acceptance rate" : element["spec_dec/acceptance_rate"],
-            "Average acceptance rate" : element["mean_accepted_tokens"],
-            "Time per token" : element["sentence/time_per_token"]
-        }
+    apply_ggplot2_style()
 
-        df = pd.DataFrame(results)
-        df.to_latex(
-            f"viz/{element['name'][:-3]}_results_table.tex",
+    for label, element in groups:
+        if element.empty:
+            continue
+
+        element = element.copy()
+
+        table_df = pd.DataFrame({
+            "Language Code": element["language_code"],
+            "BLEU": element["bleu"],
+            "Chrf2": element["chrf2"],
+            "Eval loss": element["eval/loss"],
+            "Train loss": element["train/loss"],
+            "Speed up factor": element["spec_dec/speed_up_factor"],
+            "Tokens per second": element["spec_dec/toks_per_sec"],
+            "Acceptance rate": element["spec_dec/acceptance_rate"],
+            "Average acceptance rate": element["mean_accepted_tokens"],
+            "Time per token": element["sentence/time_per_token"],
+        })
+        table_df.to_latex(
+            viz_dir / f"{label}_results_table.tex",
             index=False,
             multicolumn=True,
-            multicolumn_format="c",  # 'c' for center, 'l' for left, 'r' for right
+            multicolumn_format="c",
             float_format="%.3f",
-            booktabs=True,
         )
 
         pos_cols = [
@@ -117,12 +131,9 @@ def plot():
         ]
         positions = [1, 2, 3, 4]
 
-        # Polars example (or use pandas df[pos_cols] if element is a DataFrame)
-        sub = element.select(["Name", "language_code", *pos_cols])
-
         fig, ax = plt.subplots(figsize=(8, 5))
-        for row in sub.iter_rows(named=True):
-            ys = [row[c] for c in pos_cols]
+        for _, row in element[["Name", "language_code", *pos_cols]].iterrows():
+            ys = [pd.to_numeric(row[c], errors="coerce") for c in pos_cols]
             ax.plot(positions, ys, marker="o", alpha=0.7, label=row["Name"])
 
         ax.set_xticks(positions)
@@ -132,30 +143,10 @@ def plot():
             ylabel="Acceptance Rate",
             title="Acceptance Rates Across Draft Positions",
         )
+        style_r_axis(ax)
         ax.legend(bbox_to_anchor=(1.02, 1), loc="upper left", fontsize=8)
-        fig.savefig(f"viz/{element['name'][:-3]}_line_graph.png", dpi=300, bbox_inches="tight")
+        fig.savefig(viz_dir / f"{label}_line_graph.png", dpi=300, bbox_inches="tight")
         plt.close(fig)
-
-        plt.rcParams.update({
-            "font.family": "sans-serif",
-            "font.sans-serif": ["Helvetica", "Arial", "DejaVu Sans", "Liberation Sans"],
-            "axes.facecolor": "#EBEBEB",
-            "axes.edgecolor": "none",
-            "axes.titlelocation": "left",
-            "axes.titlesize": 10.5,
-            "axes.titleweight": "bold",
-            "axes.grid": True,
-            "grid.color": "white",
-            "grid.linewidth": 1.0,
-            "axes.axisbelow": True,
-            "xtick.color": "#333333",
-            "ytick.color": "#333333",
-            "xtick.direction": "out",
-            "ytick.direction": "out",
-            "legend.frameon": True,
-            "legend.facecolor": "#EBEBEB",
-            "legend.edgecolor": "white",
-        })
 
         time_cols = [
             "avg_time_per_sentence",
@@ -167,12 +158,11 @@ def plot():
         for c in time_cols:
             element[c] = pd.to_numeric(element[c], errors="coerce")
 
-        langs = sorted(df["language_code"].dropna().unique())
+        langs = sorted(element["language_code"].dropna().unique())
         y_pos = np.arange(len(langs))
 
         fig, axes = plt.subplots(1, 3, figsize=(15, 7.2), sharey=True)
         fig.patch.set_facecolor("white")
-
 
         def style_r(ax):
             for sp in ax.spines.values():
@@ -183,20 +173,20 @@ def plot():
             ax.tick_params(which="major", top=False, right=False)
             ax.grid(which="minor", color="white", linewidth=0.5, alpha=0.85)
 
-
         # Panel 1: Sentence latency
         ax = axes[0]
         for i, lang in enumerate(langs):
-            sub = df[df["language_code"] == lang]
+            sub = element[element["language_code"] == lang]
             avg_vals = sub["avg_time_per_sentence"].dropna()
             med_vals = sub["median_time_per_sentence"].dropna()
-            ax.plot(
-                [min(avg_vals.min(), med_vals.min()), max(avg_vals.max(), med_vals.max())],
-                [i, i],
-                color="#7F7F7F",
-                linewidth=1.6,
-                zorder=2,
-            )
+            if not avg_vals.empty and not med_vals.empty:
+                ax.plot(
+                    [min(avg_vals.min(), med_vals.min()), max(avg_vals.max(), med_vals.max())],
+                    [i, i],
+                    color="#7F7F7F",
+                    linewidth=1.6,
+                    zorder=2,
+                )
             ax.scatter(
                 avg_vals, np.full(len(avg_vals), i),
                 color="#F8766D", s=34, alpha=0.85,
@@ -218,16 +208,17 @@ def plot():
         # Panel 2: Token latency
         ax = axes[1]
         for i, lang in enumerate(langs):
-            sub = df[df["language_code"] == lang]
+            sub = element[element["language_code"] == lang]
             avg_t = sub["avg_time_per_token"].dropna()
             sent_t = sub["sentence/time_per_token"].dropna()
-            ax.plot(
-                [min(avg_t.min(), sent_t.min()), max(avg_t.max(), sent_t.max())],
-                [i, i],
-                color="#7F7F7F",
-                linewidth=1.6,
-                zorder=2,
-            )
+            if not avg_t.empty and not sent_t.empty:
+                ax.plot(
+                    [min(avg_t.min(), sent_t.min()), max(avg_t.max(), sent_t.max())],
+                    [i, i],
+                    color="#7F7F7F",
+                    linewidth=1.6,
+                    zorder=2,
+                )
             ax.scatter(
                 avg_t, np.full(len(avg_t), i),
                 color="#0072B2", s=34, alpha=0.85,
@@ -246,11 +237,12 @@ def plot():
         # Panel 3: Draft step time (ms)
         ax = axes[2]
         for i, lang in enumerate(langs):
-            sub = df[df["language_code"] == lang]
+            sub = element[element["language_code"] == lang]
             d_vals = sub["spec_dec/avg_draft_time_ms"].dropna()
-            ax.plot([d_vals.min(), d_vals.max()], [i, i], color="#7F7F7F", linewidth=1.8, zorder=2)
-            ax.scatter([d_vals.min()], [i], color="#619CFF", s=40, label="min run" if i == 0 else "", zorder=3)
-            ax.scatter([d_vals.max()], [i], color="#00BA38", s=40, label="max run" if i == 0 else "", zorder=4)
+            if not d_vals.empty:
+                ax.plot([d_vals.min(), d_vals.max()], [i, i], color="#7F7F7F", linewidth=1.8, zorder=2)
+                ax.scatter([d_vals.min()], [i], color="#619CFF", s=40, label="min run" if i == 0 else "", zorder=3)
+                ax.scatter([d_vals.max()], [i], color="#00BA38", s=40, label="max run" if i == 0 else "", zorder=4)
         ax.set_title("Draft Step Time (ms / iter)")
         ax.set_xlabel("Milliseconds")
         ax.legend(loc="lower right", fontsize=8)
@@ -258,5 +250,9 @@ def plot():
 
         fig.suptitle("Timing Dumbbell Plots by Language (Faceted by Unit)", x=0.012, ha="left", fontsize=13, fontweight="bold")
         plt.tight_layout(rect=[0, 0, 1, 0.96])
-        plt.savefig(f"viz/{element['name'][:-3]}_timing_dumbbell_faceted.png", dpi=300, bbox_inches="tight")
+        plt.savefig(viz_dir / f"{label}_timing_dumbbell_faceted.png", dpi=300, bbox_inches="tight")
         plt.close(fig)
+
+
+if __name__ == "__main__":
+    plot()
