@@ -84,7 +84,6 @@ def style_r_axis(ax: plt.Axes, minor_grid: bool = True) -> None:
 def plot():
     df = pd.read_csv("./results/result.csv")
 
-    full_resutls = []
     eagle1_ds = df[df['name'].str.contains('Eagle eagle 1 2000 greedy ', case=False, na=False)]
     conservative_ds  = df[df['name'].str.contains('Eagle greedy conservative 2000 ', case=False, na=False)]
     shallow_wide_ds  = df[df['name'].str.contains('Eagle greedy wide shallow 2000 ', case=False, na=False)]
@@ -103,4 +102,12 @@ def plot():
             "Time per token" : element["sentence/time_per_token"]
         }
 
-        full_resutls.append(results)
+        df = pd.DataFrame(results)
+        df.to_latex(
+            "viz/results_table.tex",
+            index=False,
+            multicolumn=True,
+            multicolumn_format="c",  # 'c' for center, 'l' for left, 'r' for right
+            float_format="%.3f",
+            booktabs=True,
+        )
