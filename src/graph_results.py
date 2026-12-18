@@ -84,7 +84,7 @@ def style_r_axis(ax: plt.Axes, minor_grid: bool = True) -> None:
     ax.margins(x=0.05, y=0.05)
 
 
-def plot():
+def plot(highlight_langs: set[str] | None = None):
     results_df = pd.read_csv(base_cd / "results" / "results.csv")
     viz_dir = base_cd / "viz"
     viz_dir.mkdir(parents=True, exist_ok=True)
@@ -96,6 +96,7 @@ def plot():
     ]
 
     apply_ggplot2_style()
+    highlight_set = {lang.lower() for lang in highlight_langs} if highlight_langs else None
 
     for label, element in groups:
         if element.empty:
@@ -131,20 +132,54 @@ def plot():
         ]
         positions = [1, 2, 3, 4]
 
-        fig, ax = plt.subplots(figsize=(8, 5))
-        for _, row in element[["Name", "language_code", *pos_cols]].iterrows():
+        plot_df = element[["Name", "language_code", *pos_cols]].sort_values("language_code")
+        rows = list(plot_df.iterrows())
+        n_lines = len(rows)
+
+        if n_lines <= 20:
+            cmap = plt.get_cmap("tab20", max(n_lines, 1))
+            colors = [cmap(i) for i in range(n_lines)]
+        else:
+            cmap = plt.get_cmap("turbo")
+            colors = [cmap(x) for x in np.linspace(0.08, 0.92, n_lines)]
+
+        linestyles = ["-", "--", "-.", ":"]
+        markers = ["o", "s", "^", "D", "v", "P", "X"]
+
+        fig, ax = plt.subplots(figsize=(9.5, 5.5))
+        for idx, (_, row) in enumerate(rows):
+            lang = str(row["language_code"])
             ys = [pd.to_numeric(row[c], errors="coerce") for c in pos_cols]
-            ax.plot(positions, ys, marker="o", alpha=0.7, label=row["Name"])
+            is_highlighted = highlight_set is None or lang.lower() in highlight_set
+
+            ax.plot(
+                positions,
+                ys,
+                color=colors[idx] if is_highlighted else "#9E9E9E",
+                linestyle=linestyles[idx % len(linestyles)] if is_highlighted else "-",
+                marker=markers[idx % len(markers)] if is_highlighted else None,
+                markersize=5,
+                linewidth=2.6 if (highlight_set is not None and is_highlighted) else (1.8 if is_highlighted else 1.0),
+                alpha=0.95 if is_highlighted else 0.22,
+                zorder=4 if (highlight_set is not None and is_highlighted) else (3 if is_highlighted else 1),
+                label=lang if is_highlighted else "_nolegend_",
+            )
 
         ax.set_xticks(positions)
         ax.set_xticklabels([f"pos_{p}" for p in positions])
         ax.set(
             xlabel="Draft Position",
             ylabel="Acceptance Rate",
-            title="Acceptance Rates Across Draft Positions",
+            title=f"Acceptance Rates Across Draft Positions ({label})",
         )
         style_r_axis(ax)
-        ax.legend(bbox_to_anchor=(1.02, 1), loc="upper left", fontsize=8)
+        ax.legend(
+            title="Language",
+            bbox_to_anchor=(1.02, 1),
+            loc="upper left",
+            ncol=2 if n_lines > 10 else 1,
+            fontsize=8,
+        )
         fig.savefig(viz_dir / f"{label}_line_graph.png", dpi=300, bbox_inches="tight")
         plt.close(fig)
 
